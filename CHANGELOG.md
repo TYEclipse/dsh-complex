@@ -2,6 +2,11 @@
 
 > 版本口径：patch 修 bug/补测试｜minor 新增用户可见功能｜major 破坏性变更。安装：`dsh plugin --profile web add github:TYEclipse/dsh-complex`
 
+## [0.5.1] — 2026-12-02
+### Patch · R117
+- 补测试与 oracle 锚点：`Γ(172)` 溢出时**不给 `gamma` 但精确阶乘串仍在**（171! 共 310 位，位数由 oracle 的 G 区打印）——这条契约之前只写在现象里、没人断言，安装副本探针当轮把它抓出来（探针规格先写成「factorial 也必须缺席」，与实现相反；错的是规格，不是包）。
+- `test/oracle/anchors.py` 的阶乘区补到 172 并打印位数；`verify-logs/probes/dsh-complex.json` 的 overflow 用例改为只断言 `gamma` 缺席。
+
 ## [0.5.0] — 2026-12-02
 ### Minor · R117（维护轮换：距上次功能版 21 天，最久未发功能版）
 - **新工具 `complex_gamma`（第九个工具）**：复数伽马函数 `Γ(z)`（Lanczos g=7/n=9，约 15 位精度）——给出 `Γ(z)` 与 `|Γ|`、`arg Γ`；`log Γ(z)` **只在 Re z > 0 时给出**（其他区域主值 log Γ 依赖分支，宁可缺席也不编）；z 为正整数时给出**精确整数阶乘字符串**（BigInt，(n−1)!，171 以内可直接核对的 300+ 位整数）；以及实测的函数方程残差 `|Γ(z+1) − zΓ(z)| / |Γ(z+1)|`（约 1e-15，双精度地板）。

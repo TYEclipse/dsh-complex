@@ -1,6 +1,6 @@
 {
   "name": "dsh-complex",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Complex-number math toolbox for DeepSeek Harness (dsh): parse and format rectangular/polar/exponential forms, arithmetic (add, subtract, multiply, divide, conjugate, reciprocal, integer power, general complex power), polar conversion, principal values of exp/log/sin/cos/tan/sinh/cosh/sqrt and the six inverse functions, complete n-th roots, complex-coefficient quadratic equations, polynomial evaluation with all roots (Durand-Kerner), Möbius fractional-linear maps (apply, inverse, fixed points, compose), and the gamma function with log Γ, exact factorials, poles/overflow/underflow reported as facts — zero runtime dependencies",
   "type": "module",
   "main": "dist/index.js",

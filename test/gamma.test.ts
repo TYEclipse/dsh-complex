@@ -199,12 +199,15 @@ describe('complex_gamma — honest edges', () => {
     expectClose(out.gamma?.im, 999.9985881611452, 'im')
   })
 
-  it('Γ(172) overflows: no gamma field, logGamma still finite', async () => {
+  it('Γ(172) overflows: no gamma field, logGamma finite, exact factorial still given', async () => {
     const out = await gammaOf('172')
     expect(out.overflow).toBe(true)
     expect(out.gamma).toBeUndefined()
     expectClose(out.logGamma?.re, 711.71472580229, 'log gamma(172)')
     expect(out.note).toContain('exceeds the double range')
+    // 171! is 310 digits (oracle section G prints the count) — the exact string is
+    // the one thing that still works where the double value overflows
+    expect(out.factorial?.length).toBe(310)
   })
 
   it('Γ(−171.5) underflows to a real 0 and says so', async () => {
