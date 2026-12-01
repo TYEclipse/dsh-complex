@@ -1,5 +1,5 @@
 /**
- * Tool definitions for dsh-complex: eight pure-math tools exposed via defineTool.
+ * Tool definitions for dsh-complex: nine pure-math tools exposed via defineTool.
  *   complex_parse      — parse "3+4i" / "5∠53.13°" into a full summary
  *   complex_calc       — add / subtract / multiply / divide / conjugate / reciprocal / power / pow
  *   complex_convert    — polar <-> rectangular conversion
@@ -8,11 +8,12 @@
  *   complex_quadratic  — solve a z² + b z + c = 0 over the complex numbers
  *   complex_poly       — evaluate a polynomial and find all of its roots
  *   complex_mobius     — Möbius transformations: apply / inverse / fixed points / compose
+ *   complex_gamma      — Γ(z) with log Γ, poles, overflow and underflow reported as facts
  *
  * @module dsh-complex/tools
  */
 import { defineTool } from '@deepseek-ai/dsh-tools';
-import { add, argumentDeg, argumentRad, cleanComplex, cleanValue, complexAcos, complexAcosh, complexAsin, complexAsinh, complexAtan, complexAtanh, complexCos, complexCosh, complexExp, complexLog, complexPow, complexSin, complexSinh, complexSqrt, complexTan, conjugate, derivativePolynomial, divide, evalPolynomial, formatExponential, formatPolar, formatRect, integerPower, mobiusApply, mobiusCompose, mobiusConstant, mobiusDeterminant, mobiusFixedPoints, mobiusInversePoint, mobiusIsZero, modulus, multiply, nthRoots, parseComplex, polynomialRoots, reciprocal, solveQuadratic, subtract, } from "./complex.js";
+import { add, argumentDeg, argumentRad, cleanComplex, cleanValue, complexAcos, complexAcosh, complexAsin, complexAsinh, complexAtan, complexAtanh, complexCos, complexCosh, complexExp, complexLog, complexPow, complexSin, complexSinh, complexSqrt, complexTan, complexGamma, gammaRecurrenceResidual, conjugate, derivativePolynomial, divide, evalPolynomial, formatExponential, formatPolar, formatRect, integerPower, mobiusApply, mobiusCompose, mobiusConstant, mobiusDeterminant, mobiusFixedPoints, mobiusInversePoint, mobiusIsZero, modulus, multiply, nthRoots, parseComplex, polynomialRoots, reciprocal, solveQuadratic, subtract, } from "./complex.js";
 const CALC_OPS = ['add', 'subtract', 'multiply', 'divide', 'conjugate', 'reciprocal', 'power', 'pow'];
 const CONVERT_OPS = ['to_polar', 'to_rect'];
 const FUNCTION_OPS = ['exp', 'log', 'sin', 'cos', 'tan', 'sinh', 'cosh', 'sqrt',
@@ -83,6 +84,38 @@ function pointOf(z, places) {
     const c = cleanComplex(z, places);
     return { re: c.re, im: c.im, rect: formatRect(c, places) };
 }
+/**
+ * Clean a Γ output component without destroying extreme magnitudes.
+ * `cleanValue` rounds by scaling with 10^places, which overflows to Infinity for
+ * |v| ≳ 1e299 — Γ(171) ≈ 7.26e306 is finite but would be reported as ∞, and
+ * would then be indistinguishable from the honest overflow flag. Values outside
+ * the safely roundable window are reported as computed (they carry no decimals
+ * worth quantizing anyway).
+ */
+function cleanGammaValue(v, places) {
+    if (!Number.isFinite(v))
+        return v;
+    const abs = Math.abs(v);
+    if (abs > 1e290 || (abs !== 0 && abs < 1e-290))
+        return v;
+    return cleanValue(v, places);
+}
+/** Rectangular text for a Γ value, using the magnitude-safe cleaner above. */
+function formatGammaRect(v, places) {
+    const re = cleanGammaValue(v.re, places);
+    const im = cleanGammaValue(v.im, places);
+    if (im === 0)
+        return String(re);
+    if (re === 0) {
+        if (im === 1)
+            return 'i';
+        if (im === -1)
+            return '-i';
+        return `${String(im)}i`;
+    }
+    const sign = im < 0 ? '-' : '+';
+    return `${String(re)}${sign}${String(Math.abs(im))}i`;
+}
 function renderQuadratic(value) {
     const result = value;
     if (!result.valid)
@@ -114,7 +147,24 @@ function renderPoly(value) {
         + ` — ${result.converged === true ? `converged in ${result.iterations} iterations` : 'not converged'}, max residual ${result.maxResidual}`;
     return `${head}\n${list}${note}`;
 }
-/** Build all seven complex tool definitions from the resolved config. */
+function renderGamma(value) {
+    const result = value;
+    if (!result.valid)
+        return `complex_gamma failed: ${result.error}`;
+    const note = result.note === undefined ? '' : `\n  note: ${result.note}`;
+    const input = result.input?.rect ?? '?';
+    if (result.pole === true)
+        return `Γ(${input}) is undefined: simple pole at a non-positive integer`;
+    if (result.gamma === undefined) {
+        return `Γ(${input}): no value reported${result.overflow === true ? ' (overflow)' : ''}${note}`;
+    }
+    const gamma = result.gamma;
+    const logLine = result.logGamma === undefined ? '' : `, log Γ = ${result.logGamma.rect}`;
+    const factorialLine = result.factorial === undefined ? '' : `, exact factorial ${result.factorial}`;
+    const residualLine = result.recurrenceResidual === undefined ? '' : `, recurrence residual ${result.recurrenceResidual}`;
+    return `Γ(${input}) = ${gamma.rect}  (|Γ| = ${gamma.modulus}, arg = ${gamma.argumentDeg}°${logLine}${factorialLine}${residualLine})${note}`;
+}
+/** Build all nine complex tool definitions from the resolved config. */
 export function buildComplexTools(config) {
     const places = config.roundPlaces;
     const complex_parse = defineTool({
@@ -1144,6 +1194,128 @@ export function buildComplexTools(config) {
             return out;
         },
     });
-    return { complex_parse, complex_calc, complex_convert, complex_functions, complex_roots, complex_quadratic, complex_poly, complex_mobius };
+    const complex_gamma = defineTool({
+        name: 'complex_gamma',
+        description: 'Gamma function Γ(z) for a complex argument, with the honest answers at the edges. '
+            + 'Use it instead of Stirling-by-hand, Gamma(n) = (n−1)! guesses for non-integers, or reflection formulas '
+            + 'applied on the wrong side. Returns Γ(z) plus |Γ| and arg Γ, log Γ(z) (principal branch, reported only for '
+            + 'Re z > 0 — the principal log Γ is branch-dependent elsewhere and is then omitted rather than faked), an exact '
+            + 'integer factorial string when z is a positive integer, and the measured functional-equation residual '
+            + '|Γ(z+1) − zΓ(z)| / |Γ(z+1)| (~1e-15 in double precision). Three edges are reported as facts, not numbers: '
+            + 'a non-positive real integer is a simple pole (pole: true, no gamma field), a value beyond 1.8e308 is an '
+            + 'overflow (no gamma field, logGamma still finite), and shrinking to zero is an underflow (gamma is a real 0). '
+            + 'For Re z ≤ 0 the value comes from the reflection formula Γ(z) = π/(sin πz · Γ(1−z)). Pure arithmetic, no external calls.',
+        parameters: {
+            z: { type: 'string', required: true, description: 'Complex argument as a string, e.g. "1+i", "0.5", "-1.5", "3-2i".' },
+        },
+        output: {
+            schema: {
+                type: 'object',
+                additionalProperties: false,
+                properties: {
+                    valid: { type: 'boolean', required: true },
+                    error: { type: 'string' },
+                    input: {
+                        type: 'object',
+                        additionalProperties: false,
+                        properties: {
+                            re: { type: 'number', required: true },
+                            im: { type: 'number', required: true },
+                            rect: { type: 'string', required: true },
+                            modulus: { type: 'number', required: true },
+                            argumentRad: { type: 'number', required: true },
+                            argumentDeg: { type: 'number', required: true },
+                            polar: { type: 'string', required: true },
+                            exponential: { type: 'string', required: true },
+                        },
+                    },
+                    pole: { type: 'boolean' },
+                    reflected: { type: 'boolean' },
+                    overflow: { type: 'boolean' },
+                    underflow: { type: 'boolean' },
+                    gamma: {
+                        type: 'object',
+                        additionalProperties: false,
+                        properties: {
+                            re: { type: 'number', required: true },
+                            im: { type: 'number', required: true },
+                            rect: { type: 'string', required: true },
+                            modulus: { type: 'number', required: true },
+                            argumentDeg: { type: 'number', required: true },
+                        },
+                    },
+                    logGamma: {
+                        type: 'object',
+                        additionalProperties: false,
+                        properties: {
+                            re: { type: 'number', required: true },
+                            im: { type: 'number', required: true },
+                            rect: { type: 'string', required: true },
+                        },
+                    },
+                    factorial: { type: 'string' },
+                    recurrenceResidual: { type: 'number' },
+                    note: { type: 'string' },
+                },
+            },
+            render: (_args, value) => [{ type: 'text', text: renderGamma(value) }],
+        },
+        async execute(args) {
+            const parsed = parseComplex(args.z, places);
+            if (!parsed.valid)
+                return { valid: false, error: parsed.error };
+            const z = parsed.z;
+            const report = complexGamma(z);
+            const out = {
+                valid: true,
+                input: buildSummary(z, places),
+                pole: report.pole,
+                reflected: report.reflected,
+                overflow: report.overflow,
+                underflow: report.underflow,
+            };
+            const notes = [];
+            const inputText = formatRect(z, places);
+            if (report.pole) {
+                out.note = `Γ(${inputText}) is undefined: z is a non-positive integer, where Γ has a simple pole (no gamma field is given)`;
+                return out;
+            }
+            if (report.gamma !== null) {
+                out.gamma = {
+                    re: cleanGammaValue(report.gamma.re, places),
+                    im: cleanGammaValue(report.gamma.im, places),
+                    rect: formatGammaRect(report.gamma, places),
+                    modulus: cleanGammaValue(modulus(report.gamma), places),
+                    argumentDeg: modulus(report.gamma) === 0 ? 0 : cleanValue(argumentDeg(report.gamma), places),
+                };
+            }
+            if (report.overflow) {
+                notes.push('|Γ(z)| exceeds the double range (>1.8e308), so no gamma field is given; logGamma is still finite');
+            }
+            if (report.underflow) {
+                notes.push('|Γ(z)| underflows to 0 in double precision, so gamma is reported as a real 0');
+            }
+            if (report.logGamma !== null) {
+                out.logGamma = pointOf(report.logGamma, places);
+            }
+            else if (report.reflected) {
+                notes.push('Re z ≤ 0: the value comes from the reflection formula Γ(z) = π/(sin πz · Γ(1−z)); logGamma is omitted '
+                    + 'because the principal branch of log Γ is not defined on this side');
+            }
+            if (z.im === 0 && Number.isInteger(z.re) && z.re >= 1) {
+                let acc = 1n;
+                for (let k = 2n; k <= BigInt(z.re - 1); k += 1n)
+                    acc *= k;
+                out.factorial = acc.toString();
+            }
+            const residual = gammaRecurrenceResidual(z);
+            if (residual !== null)
+                out.recurrenceResidual = residual;
+            if (notes.length > 0)
+                out.note = notes.join('; ');
+            return out;
+        },
+    });
+    return { complex_parse, complex_calc, complex_convert, complex_functions, complex_roots, complex_quadratic, complex_poly, complex_mobius, complex_gamma };
 }
 //# sourceMappingURL=tools.js.map

@@ -250,4 +250,41 @@ export declare function mobiusFixedPoints(m: MobiusMap): MobiusFixedReport;
 export declare function mobiusConstant(m: MobiusMap): Complex | null;
 /** True when the coefficients are all zero (the map is undefined for every z). */
 export declare function mobiusIsZero(m: MobiusMap): boolean;
+/** Outcome of Γ(z); null components are the honest answer, not a placeholder. */
+export interface GammaReport {
+    gamma: Complex | null;
+    logGamma: Complex | null;
+    pole: boolean;
+    reflected: boolean;
+    overflow: boolean;
+    underflow: boolean;
+}
+/**
+ * Γ has a simple pole at every non-positive integer: 0, −1, −2, …
+ * Only the *real* integers are poles — −1 + 1e-16i is a perfectly finite point.
+ */
+export declare function gammaPole(z: Complex): boolean;
+/**
+ * log Γ(z) on the principal branch, defined here for Re z > 0 (that is exactly
+ * where the Lanczos series is valid, and exactly where the principal log of the
+ * analytic continuation is unambiguous). Returns null for Re z ≤ 0 rather than
+ * reporting a branch-dependent value.
+ */
+export declare function complexLogGamma(z: Complex): Complex | null;
+/**
+ * Γ(z) with the three edge cases reported instead of faked:
+ *   - a non-positive integer is a pole → `pole: true`, no `gamma`;
+ *   - beyond the double range → `overflow: true`, no `gamma` (logGamma still fine);
+ *   - shrinking to zero → `underflow: true` (the field is a real 0, not 1e-320 dust).
+ * For Re z ≤ 0 the value comes from the reflection formula
+ * Γ(z) = π / (sin πz · Γ(1−z)); `logGamma` stays null there because the
+ * principal branch of log Γ is only unambiguous on Re z > 0.
+ */
+export declare function complexGamma(z: Complex): GammaReport;
+/**
+ * |Γ(z+1) − z·Γ(z)| / |Γ(z+1)| — the functional equation measured on the values
+ * this plugin actually produced. ~1e-15 is the double-precision floor; a bigger
+ * number means the evaluation, not the identity, is in trouble.
+ */
+export declare function gammaRecurrenceResidual(z: Complex): number | null;
 //# sourceMappingURL=complex.d.ts.map

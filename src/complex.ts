@@ -690,3 +690,151 @@ export function mobiusConstant(m: MobiusMap): Complex | null {
 export function mobiusIsZero(m: MobiusMap): boolean {
   return [m.a, m.b, m.c, m.d].every((v) => v.re === 0 && v.im === 0)
 }
+
+// ---------------------------------------------------------------------------
+// Gamma function (v0.5.0)
+// ---------------------------------------------------------------------------
+
+/**
+ * Lanczos approximation (g = 7, n = 9) — the classic double-precision
+ * coefficient set. Relative accuracy is ≈1e-15 for Re z > 0; the oracle
+ * (`test/oracle/anchors.py`, section G) cross-checks every anchor against an
+ * independent asymptotic (Stirling/Bernoulli) implementation plus the
+ * functional equation and the reflection identity, and against Python's
+ * `math.gamma` for real arguments.
+ */
+const LANCZOS_G = 7
+const LANCZOS_C: readonly number[] = [
+  0.99999999999980993,
+  676.5203681218851,
+  -1259.1392167224028,
+  771.32342877765313,
+  -176.61502916214059,
+  12.507343278686905,
+  -0.13857109526572012,
+  9.9843695780195716e-6,
+  1.5056327351493116e-7,
+]
+
+/** The double-precision overflow threshold for Γ (log|Γ| above this means ∞). */
+const LOG_GAMMA_OVERFLOW = 709.78271289338397
+
+/** Outcome of Γ(z); null components are the honest answer, not a placeholder. */
+export interface GammaReport {
+  gamma: Complex | null
+  logGamma: Complex | null
+  pole: boolean
+  reflected: boolean
+  overflow: boolean
+  underflow: boolean
+}
+
+/**
+ * Γ has a simple pole at every non-positive integer: 0, −1, −2, …
+ * Only the *real* integers are poles — −1 + 1e-16i is a perfectly finite point.
+ */
+export function gammaPole(z: Complex): boolean {
+  return z.im === 0 && Number.isInteger(z.re) && z.re <= 0
+}
+
+/**
+ * log Γ(z) on the principal branch, defined here for Re z > 0 (that is exactly
+ * where the Lanczos series is valid, and exactly where the principal log of the
+ * analytic continuation is unambiguous). Returns null for Re z ≤ 0 rather than
+ * reporting a branch-dependent value.
+ */
+export function complexLogGamma(z: Complex): Complex | null {
+  if (!(z.re > 0)) return null
+  const z1: Complex = { re: z.re - 1, im: z.im }
+  const c0 = LANCZOS_C[0]
+  if (c0 === undefined) return null
+  let x: Complex = { re: c0, im: 0 }
+  for (let i = 1; i < LANCZOS_C.length; i++) {
+    const ci = LANCZOS_C[i]
+    if (ci === undefined) return null
+    const term = divide({ re: ci, im: 0 }, { re: z1.re + i, im: z1.im })
+    if (term === null) return null
+    x = add(x, term)
+  }
+  const t: Complex = { re: z1.re + LANCZOS_G + 0.5, im: z1.im }
+  const logT = complexLog(t)
+  if (logT === null) return null
+  const logX = complexLog(x)
+  if (logX === null) return null
+  const scaled = multiply({ re: z1.re + 0.5, im: z1.im }, logT)
+  return add(subtract(add({ re: 0.5 * Math.log(2 * Math.PI), im: 0 }, scaled), t), logX)
+}
+
+/**
+ * Γ(z) with the three edge cases reported instead of faked:
+ *   - a non-positive integer is a pole → `pole: true`, no `gamma`;
+ *   - beyond the double range → `overflow: true`, no `gamma` (logGamma still fine);
+ *   - shrinking to zero → `underflow: true` (the field is a real 0, not 1e-320 dust).
+ * For Re z ≤ 0 the value comes from the reflection formula
+ * Γ(z) = π / (sin πz · Γ(1−z)); `logGamma` stays null there because the
+ * principal branch of log Γ is only unambiguous on Re z > 0.
+ */
+export function complexGamma(z: Complex): GammaReport {
+  const report: GammaReport = {
+    gamma: null, logGamma: null, pole: false, reflected: false, overflow: false, underflow: false,
+  }
+  if (gammaPole(z)) {
+    report.pole = true
+    return report
+  }
+  if (z.re > 0) {
+    const log = complexLogGamma(z)
+    if (log === null) return report
+    report.logGamma = log
+    if (log.re > LOG_GAMMA_OVERFLOW) {
+      report.overflow = true
+      return report
+    }
+    const value = complexExp(log)
+    if (!Number.isFinite(value.re) || !Number.isFinite(value.im)) {
+      report.overflow = true
+      return report
+    }
+    if (modulus(value) === 0) report.underflow = true
+    report.gamma = value
+    return report
+  }
+  // Re z ≤ 0: reflect onto the half plane where the series converges.
+  report.reflected = true
+  const mirrored = complexLogGamma({ re: 1 - z.re, im: -z.im })
+  if (mirrored === null) return report
+  if (mirrored.re > LOG_GAMMA_OVERFLOW) {
+    // |Γ(1−z)| overflows, so |Γ(z)| underflows to zero — still a well-defined limit
+    report.gamma = { re: 0, im: 0 }
+    report.underflow = true
+    return report
+  }
+  const sinPiZ = complexSin({ re: Math.PI * z.re, im: Math.PI * z.im })
+  const denominator = multiply(sinPiZ, complexExp(mirrored))
+  const value = divide({ re: Math.PI, im: 0 }, denominator)
+  if (value === null || !Number.isFinite(value.re) || !Number.isFinite(value.im)) {
+    report.overflow = true
+    return report
+  }
+  if (modulus(value) === 0) report.underflow = true
+  report.gamma = value
+  return report
+}
+
+/**
+ * |Γ(z+1) − z·Γ(z)| / |Γ(z+1)| — the functional equation measured on the values
+ * this plugin actually produced. ~1e-15 is the double-precision floor; a bigger
+ * number means the evaluation, not the identity, is in trouble.
+ */
+export function gammaRecurrenceResidual(z: Complex): number | null {
+  if (gammaPole(z)) return null
+  const next = { re: z.re + 1, im: z.im }
+  if (gammaPole(next)) return null
+  const g0 = complexGamma(z)
+  const g1 = complexGamma(next)
+  if (g0.gamma === null || g1.gamma === null) return null
+  const lhs = g1.gamma
+  const rhs = multiply(z, g0.gamma)
+  const scale = Math.max(1e-300, modulus(lhs))
+  return modulus(subtract(lhs, rhs)) / scale
+}

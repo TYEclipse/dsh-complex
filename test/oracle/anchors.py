@@ -21,7 +21,13 @@ Sections mirror the test files so a reviewer can walk assertion -> anchor:
   B. complex_functions v0.2.0 — inverse trigonometric / inverse hyperbolic
   C. complex_calc v0.2.0 — general complex power a^b
   D. complex_quadratic v0.2.0 — roots, discriminant, invariants, residuals
-
+  E. complex_poly v0.3.0 — evaluation, derivatives, all roots
+  F. complex_mobius v0.4.0 — apply / inverse / fixed points / compose
+  G. complex_gamma v0.5.0 — Γ(z), log Γ(z), factorial strings, poles / overflow /
+     underflow; the reference is a Stirling/Bernoulli asymptotic series with
+     argument reduction (a different algorithm from the plugin's Lanczos
+     approximation), checked against math.gamma / math.lgamma for real arguments
+     plus the functional equation and the reflection identity
 Usage:
   python3 test/oracle/anchors.py            # print every anchor
   python3 test/oracle/anchors.py --check    # + invariant self-checks (rc=1 on failure)
@@ -503,8 +509,178 @@ def section_f():
           rc(mob_apply(*M, mob_apply(*N, z))), tol=1e-12)
 
 
+# --------------------------------------------------------------------------
+# G. complex_gamma v0.5.0 — Γ(z), log Γ(z), poles / overflow / underflow
+# --------------------------------------------------------------------------
+
+# Asymptotic (Stirling) series with argument reduction: a second algorithm that
+# shares nothing with the plugin's Lanczos rational approximation. Accuracy is
+# ~1e-14 for the arguments used here; for real arguments the sections below also
+# compare against CPython's `math.gamma`, which is the definition-level ruler.
+BERNOULLI = [1 / 6, -1 / 30, 1 / 42, -1 / 30, 5 / 66, -691 / 2730, 7 / 6, -3617 / 510]
+
+
+def stirling_loggamma(w):
+    total = (w - 0.5) * cmath.log(w) - w + 0.5 * math.log(2 * math.pi)
+    power = 1 / w
+    for k, b in enumerate(BERNOULLI, start=1):
+        total += b / (2 * k * (2 * k - 1)) * power
+        power /= w * w
+    return total
+
+
+def log_gamma_ref(z):
+    """log Γ(z) from the Stirling series (reflection onto Re z > 0, shift up)."""
+    z = complex(z)
+    if z.imag == 0 and z.real == int(z.real) and z.real <= 0:
+        raise ValueError("pole at a non-positive integer")
+    if z.real < 0.5:
+        return math.log(math.pi) - cmath.log(cmath.sin(math.pi * z)) - log_gamma_ref(1 - z)
+    total = 0 + 0j
+    w = z
+    while abs(w) < 24:
+        total -= cmath.log(w)
+        w += 1
+    return stirling_loggamma(w) + total
+
+
+def gamma_ref(z):
+    """Γ(z); raises OverflowError where the double range ends (reported, not faked)."""
+    lg = log_gamma_ref(z)
+    if lg.real > 709.78271289338397:
+        raise OverflowError("|Γ| exceeds the double range")
+    if lg.real < -745.0:
+        return 0 + 0j
+    return cmath.exp(lg)
+
+
+GAMMA_CASES = [
+    ("0.5", 0.5 + 0j),
+    ("1", 1 + 0j),
+    ("2", 2 + 0j),
+    ("3", 3 + 0j),
+    ("3.5", 3.5 + 0j),
+    ("3.7", 3.7 + 0j),
+    ("4", 4 + 0j),
+    ("10.25", 10.25 + 0j),
+    ("-0.5", -0.5 + 0j),
+    ("-1.5", -1.5 + 0j),
+    ("-2.5", -2.5 + 0j),
+    ("0.001", 0.001 + 0j),
+    ("171", 171 + 0j),
+    ("1+i", 1 + 1j),
+    ("i", 1j),
+    ("1+2i", 1 + 2j),
+    ("2-3i", 2 - 3j),
+    ("0.5+0.5i", 0.5 + 0.5j),
+    ("3+10j", 3 + 10j),
+    ("-0.5+2i", -0.5 + 2j),
+    ("-2.5-4i", -2.5 - 4j),
+    ("-171.5", -171.5 + 0j),
+]
+
+GAMMA_LOG_CASES = [
+    ("0.5", 0.5 + 0j), ("1", 1 + 0j), ("3", 3 + 0j), ("3.7", 3.7 + 0j), ("0.001", 0.001 + 0j),
+    ("1+i", 1 + 1j), ("3+10j", 3 + 10j), ("171", 171 + 0j), ("172", 172 + 0j), ("1+2i", 1 + 2j),
+]
+GAMMA_FACTORIALS = [1, 3, 6, 10, 171]
+GAMMA_POLES = [0, -1, -2, -10]
+
+
+def section_g():
+    section("G. complex_gamma v0.5.0 — Γ(z), log Γ(z), poles / overflow / underflow")
+
+    for label, z in GAMMA_CASES:
+        print(f"-- Γ({label}) --")
+        try:
+            g = gamma_ref(z)
+        except OverflowError as exc:
+            print(f"   -> overflow: {exc} (the plugin reports overflow: true, no gamma field)")
+            show("   log Γ(z) real part", log_gamma_ref(z).real)
+            show("   log Γ(z) imaginary part", log_gamma_ref(z).imag)
+            continue
+        show("   Γ(z) real part", g.real)
+        show("   Γ(z) imaginary part", g.imag)
+        show("   |Γ(z)|", abs(g))
+        show("   arg Γ(z) in degrees", math.degrees(cmath.phase(g)) if abs(g) else 0.0)
+        if z.imag == 0 and z.real == int(z.real) and z.real >= 1:
+            show("   exact factorial (n-1)!", float(math.factorial(int(z.real) - 1)))
+            print(f"   exact factorial string = {math.factorial(int(z.real) - 1)}")
+        if z.real > 0:
+            lg = log_gamma_ref(z)
+            show("   log Γ(z) real part", lg.real)
+            show("   log Γ(z) imaginary part", lg.imag)
+        else:
+            print("   log Γ(z): not reported for Re z <= 0 (branch-dependent)")
+        if abs(g) == 0 or abs(g) < 1e-300:
+            print("   -> underflow: |Γ| below the double range")
+
+    for label, z in GAMMA_LOG_CASES:
+        print(f"-- log Γ({label}) cross-check --")
+        if z.real > 0:
+            lg = log_gamma_ref(z)
+            show("   log Γ(z) real part", lg.real)
+            show("   log Γ(z) imaginary part", lg.imag)
+
+    for n in GAMMA_FACTORIALS:
+        print(f"-- factorial {n} = ({n}-1)! --")
+        exact = math.factorial(n - 1)
+        print(f"   exact = {exact}")
+        print(f"   digits = {len(str(exact))}")
+
+    for n in GAMMA_POLES:
+        print(f"-- pole at z = {n} --")
+        try:
+            math.gamma(n)
+            raise AssertionError(f"math.gamma({n}) should have raised")
+        except ValueError:
+            print("   math.gamma raises ValueError: simple pole (no finite value)")
+
+    print("-- near-pole: z = -1 + 0.001i is not a pole --")
+    show("   Γ(-1+0.001i)", gamma_ref(-1 + 0.001j))
+
+    print("-- self-checks --")
+    for probe in (0.5, 1.0, 2.0, 3.0, 3.7, 10.25, 0.001, 171.0):
+        ref = math.gamma(probe)
+        got = gamma_ref(complex(probe))
+        check(f"Stirling reference matches math.gamma at {probe}",
+              abs(got - ref) / abs(ref), 0.0, tol=1e-12)
+    for probe in (0.5, 1.0, 3.0, 3.7, 0.001, 171.0):
+        ref = math.lgamma(probe)
+        got = log_gamma_ref(complex(probe))
+        err = abs(got - ref) if abs(ref) < 1e-8 else abs(got - ref) / abs(ref)
+        check(f"log Γ matches math.lgamma at {probe}", err, 0.0, tol=1e-12)
+    for label, z in GAMMA_CASES:
+        if z.real <= 0.5:
+            continue
+        try:
+            lhs = gamma_ref(z + 1)
+            rhs = z * gamma_ref(z)
+        except OverflowError:
+            continue
+        if abs(lhs) < 1e-300:
+            continue
+        check(f"functional equation Γ(z+1) = z Γ(z) at {label}",
+              abs(lhs - rhs) / abs(lhs), 0.0, tol=1e-11)
+    for label, z in GAMMA_CASES:
+        if z.imag == 0 and z.real == int(z.real):
+            continue
+        try:
+            lhs = gamma_ref(z) * gamma_ref(1 - z)
+        except OverflowError:
+            continue
+        rhs = math.pi / cmath.sin(math.pi * z)
+        check(f"reflection Γ(z)Γ(1-z) = π/sin(πz) at {label}",
+              abs(lhs - rhs) / max(1e-300, abs(rhs)), 0.0, tol=1e-11)
+    check("Γ(1/2) = √π", rc(gamma_ref(0.5)), rc(math.sqrt(math.pi)), tol=1e-12)
+    check("Γ(1/2)² = π", abs(gamma_ref(0.5) ** 2).real, math.pi, tol=1e-12)
+    check("|Γ(1+i)|² = π/sinh(π)", abs(gamma_ref(1 + 1j)) ** 2, math.pi / math.sinh(math.pi), tol=1e-12)
+    check("Γ(n) = (n-1)! for n = 1..8",
+          0.0, max(abs(gamma_ref(complex(n)) - complex(math.factorial(n - 1))) for n in range(1, 9)), tol=1e-9)
+
+
 def main():
-    for fn in (section_a, section_b, section_c, section_d, section_e, section_f):
+    for fn in (section_a, section_b, section_c, section_d, section_e, section_f, section_g):
         fn()
     print()
     print("=" * 104)
@@ -515,7 +691,8 @@ def main():
                 print("  - " + f)
             return 1
         print("self-check: all invariants hold (roots satisfy the polynomial, powers match CPython **, "
-              "Möbius fixed points are fixed and compositions agree)")
+              "Möbius fixed points are fixed and compositions agree, Γ obeys the functional equation "
+              "and the reflection identity and matches math.gamma on the reals)")
     else:
         print("(run with --check to verify the invariants)")
     return 0

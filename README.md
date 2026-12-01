@@ -1,8 +1,8 @@
 # dsh-complex ➗➕
 
-Complex-number math toolbox for [DeepSeek Harness (dsh)](https://github.com/deepseek-ai/deepseek-harness). Eight pure-math tools that do complex arithmetic correctly on the principal branch, so the agent never has to hand-track `i² = -1` bookkeeping, Euler formulas, polar conversions, branch cuts, polynomial roots, or fractional-linear maps.
+Complex-number math toolbox for [DeepSeek Harness (dsh)](https://github.com/deepseek-ai/deepseek-harness). Nine pure-math tools that do complex arithmetic correctly on the principal branch, so the agent never has to hand-track `i² = -1` bookkeeping, Euler formulas, polar conversions, branch cuts, polynomial roots, fractional-linear maps, or the gamma function.
 
-> 中文简介：dsh-complex 是 DeepSeek Harness 的复数数学工具箱插件，提供 8 个纯计算工具（复数解析、四则运算与任意复幂、极坐标↔直角坐标互转、初等与反函数主值、n 次方根全集、复系数二次方程求解、多项式求值与全部根、莫比乌斯（分式线性）变换），零运行时依赖、纯本地算术。适合让 Agent 直接完成「复数乘除、极坐标转换、欧拉公式、n 次方根、反三角/反双曲主值、分支切割、复系数二次方程、分式线性映射的不动点与复合」等手算极易出错的计算。
+> 中文简介：dsh-complex 是 DeepSeek Harness 的复数数学工具箱插件，提供 9 个纯计算工具（复数解析、四则运算与任意复幂、极坐标↔直角坐标互转、初等与反函数主值、n 次方根全集、复系数二次方程求解、多项式求值与全部根、莫比乌斯（分式线性）变换、伽马函数），零运行时依赖、纯本地算术。适合让 Agent 直接完成「复数乘除、极坐标转换、欧拉公式、n 次方根、反三角/反双曲主值、分支切割、复系数二次方程、分式线性映射的不动点与复合、Γ(z) 与 log Γ(z)」等手算极易出错的计算。
 
 ## Why
 
@@ -20,6 +20,7 @@ LLMs reliably botch complex arithmetic: `(3+4i)(1-2i)`, `exp(iπ)`, `log(-1)`, `
 | `complex_poly` | Polynomials with **complex** coefficients, highest power first: `evaluate` returns `p(z)` and `p'(z)` (Horner), `roots` returns every root up to degree 12 (Durand–Kerner) with each root's residual and a real `converged` flag. Integer roots come back exact; a multiple root such as `(z − 1)²` is reported once with multiplicity 2 instead of two near-identical numbers, and a run that misses its step tolerance says so. |
 | `complex_quadratic` | Solve `a z² + b z + c = 0` with **complex** coefficients: discriminant, both roots (principal square root first), the Vieta invariants −b/a and c/a, and each root's residual `|a z² + b z + c|` so the answer is self-checking. `a = 0` degrades to the linear equation; `a = b = 0` reports "every z" or "no solution" honestly. |
 | `complex_mobius` | Möbius (fractional-linear) maps `M(z) = (a z + b)/(c z + d)`: `apply` maps a point and gives the derivative `(ad − bc)/(c z + d)²`, `inverse` returns a preimage, `fixed_points` solves `z = M(z)` (two points, one repeated point, one point, every point for the identity, or none for a translation), `compose` multiplies two maps. Three traps are reported instead of papered over: `z = −d/c` is a pole (`atPole`, with no `w` field), `ad − bc = 0` means the map is degenerate (one `constant`, no `w`), and the fixed-point equation can pick up the pole as an extraneous root (listed under `excludedFixedPoints`). |
+| `complex_gamma` | Gamma function `Γ(z)` (Lanczos, ~15 digits): the value with `|Γ|` and `arg Γ`, `log Γ(z)` on the principal branch (**only for Re z > 0** — the principal log Γ is branch-dependent elsewhere and is then omitted rather than faked), an exact integer `factorial` string when z is a positive integer, and the measured functional-equation residual `\|Γ(z+1) − zΓ(z)\| / \|Γ(z+1)\|` (~1e-15). Edges are facts, not numbers: a non-positive real integer is a simple `pole` (no `gamma` field), a value beyond 1.8e308 is `overflow` (no `gamma`, `logGamma` still finite), and shrinking to zero is `underflow` (gamma is a real 0). Re z ≤ 0 uses the reflection formula `Γ(z) = π/(sin πz · Γ(1−z))`. |
 
 Every value is deterministic: computations keep raw IEEE doubles and round/snap floating-point dust only at the output boundary (10 decimal places by default, configurable via `plugins.complex.roundPlaces`).
 
@@ -131,6 +132,29 @@ complex_mobius(a="1", b="i", c="i", d="-1", operation="apply", z="3+2i")
 → degenerate (ad − bc = 0): every defined point maps to -i (constant field, no w)
 ```
 
+### Gamma function
+
+```
+complex_gamma(z="0.5")
+→ Γ(0.5) = 1.7724538509  (|Γ| = 1.7724538509, arg = 0°, log Γ = 0.5723649429, recurrence residual 8.8e-16)
+
+complex_gamma(z="5")
+→ Γ(5) = 24  (…, exact factorial 24, …)          — (5−1)! = 24, exact integer string
+
+complex_gamma(z="1+i")
+→ Γ(1+1i) = 0.4980156681-0.1549498283i  (|Γ| = 0.5215640469, arg = -17.2827172938°, log Γ = -0.6509231993-0.3016403205i)
+
+complex_gamma(z="-0.5")
+→ reflected: Γ(-0.5) = -3.5449077018 …, logGamma omitted (Re z ≤ 0)
+
+complex_gamma(z="0")    → pole: true, no gamma field (0, −1, −2, … are simple poles)
+complex_gamma(z="172")  → overflow: true, no gamma field, logGamma = 711.7147258023
+```
+
+The three edges are reported, never faked: a pole is not `Infinity`, an overflow is not a
+rounded huge number, and an underflow is a real `0` with a note. `−1 + 0.001i` is **not** a
+pole — only the real non-positive integers are.
+
 ### Conventions
 
 - Input grammar: `a+bi` (or `a-bi`, `bi`, `a`, bare `i`; `j` also accepted; whitespace around the operator and the suffix is tolerated; scientific notation works; the imaginary coefficient may be omitted — `1+i` is `1+1i`).
@@ -156,7 +180,7 @@ pnpm test
 pnpm lint
 ```
 
-235 tests, all anchored by an independent Python `cmath` oracle (`test/oracle/anchors.py` — the reference implementation, which prints every anchor over a grid that includes all four branch cuts and the degenerate/pole cases of the Möbius maps), plus schema-level enum rejection and recursive no-undefined (lossless-JSON) assertions on every tool result.
+257 tests, all anchored by an independent Python `cmath` oracle (`test/oracle/anchors.py` — the reference implementation, which prints every anchor over a grid that includes all four branch cuts, the degenerate/pole cases of the Möbius maps, and a Stirling/Bernoulli Γ reference cross-checked against `math.gamma`, the functional equation and the reflection identity), plus schema-level enum rejection and recursive no-undefined (lossless-JSON) assertions on every tool result.
 
 ## License
 

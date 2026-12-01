@@ -2,6 +2,16 @@
 
 > 版本口径：patch 修 bug/补测试｜minor 新增用户可见功能｜major 破坏性变更。安装：`dsh plugin --profile web add github:TYEclipse/dsh-complex`
 
+## [0.5.0] — 2026-12-02
+### Minor · R117（维护轮换：距上次功能版 21 天，最久未发功能版）
+- **新工具 `complex_gamma`（第九个工具）**：复数伽马函数 `Γ(z)`（Lanczos g=7/n=9，约 15 位精度）——给出 `Γ(z)` 与 `|Γ|`、`arg Γ`；`log Γ(z)` **只在 Re z > 0 时给出**（其他区域主值 log Γ 依赖分支，宁可缺席也不编）；z 为正整数时给出**精确整数阶乘字符串**（BigInt，(n−1)!，171 以内可直接核对的 300+ 位整数）；以及实测的函数方程残差 `|Γ(z+1) − zΓ(z)| / |Γ(z+1)|`（约 1e-15，双精度地板）。
+- **三个边界报成事实而不是数字**：① 非正整数（0、−1、−2…）是**单极点** → `pole: true`、**不给 `gamma`/`logGamma`/`factorial` 字段**；② 超出双精度范围 → `overflow: true`、不给 `gamma`，但 `logGamma` 仍有限（Γ(172) 溢出而 log Γ = 711.71 是有效信息）；③ 趋零 → `underflow: true`，`gamma` 是真实的 0 而不是 1e-310 尘埃。`−1 + 0.001i` **不是**极点——只有实轴上的非正整数才是。
+- **Re z ≤ 0 走反射公式** `Γ(z) = π/(sin πz · Γ(1−z))`（`reflected: true`），与 `logGamma` 缺席的理由一起写进 `note`。
+- **期望值出处**：`test/oracle/anchors.py` 新增 G 区——参考实现是**带参数归约的 Stirling/Bernoulli 渐近级数**（与插件的 Lanczos 有理逼近是两条独立路径），并对实数参数与 CPython 的 `math.gamma` / `math.lgamma` 对拍；`--check` 断言函数方程 `Γ(z+1) = zΓ(z)`、反射恒等式 `Γ(z)Γ(1−z) = π/sin(πz)`、`Γ(1/2)² = π`、`|Γ(1+i)|² = π/sinh(π)`、`Γ(n) = (n−1)!`，并确认 `math.gamma` 在 0/−1/−2/−10 处确实拒绝。
+- **当轮自查修掉一个真缺陷**：输出清洗沿用 `cleanValue`（按 `10^places` 缩放取整）会把 Γ(171) ≈ 7.26e306 **溢出成 Infinity**，于是「有限的大数」与「溢出标志」在输出上变得一样——新增 `cleanGammaValue`/`formatGammaRect`，超出可安全缩放窗口的量按原样输出。
+- 测试 **235 → 257**（新增 `test/gamma.test.ts` 22 条：实数/复数/反射三组取值、极点、近极点、溢出、下溢、残差、渲染、无损 JSON），覆盖率 **94.39% → 94.75%**（基线棘轮上调）。
+- 文档同步：README 中英双语（工具表 + 伽马示例 + 约定）、`src/index.ts`/`src/tools.ts` 头部工具数与清单（Seven → Nine）、`package.json` 描述与 topics（`gamma-function` / `special-functions` / `factorial`）。
+
 ## [0.4.0] — 2026-11-12
 ### Minor · R97（维护轮换：距上次功能版 21 天，最久未发功能版）
 - **新工具 `complex_mobius`（第八个工具）**：莫比乌斯（分式线性）变换 `M(z) = (a z + b)/(c z + d)`，系数为任意复数字符串。
